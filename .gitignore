@@ -1,0 +1,10 @@
+# 缓存目录
+cache/
+__pycache__/
+# 日志文件
+*.log
+# 虚拟环境
+venv/
+.env
+# 编辑器配置
+.vscode/

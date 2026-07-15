@@ -1,0 +1,901 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>✨ 可编辑词云 — 唯美梦幻</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.157.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.157.0/examples/jsm/"
+        }
+    }
+    </script>
+    <script type="module" src="{{ url_for('static', filename='js/sphereCloud.js') }}"></script>
+</head>
+<body>
+
+<div id="toolbar">
+    <input id="textInput" type="text" placeholder="输入文本，自动分词加入词云…" />
+    <button class="btn-primary" onclick="submitText()">✨ 提交文本</button>
+    <select id="shapeSelect" title="切换词云形状">
+        <option value="circle">⭕ 圆形</option>
+        <option value="cardioid">💜 爱心</option>
+        <option value="diamond">💎 菱形</option>
+        <option value="star">⭐ 星形</option>
+        <option value="triangle">🔺 三角形</option>
+        <option value="pentagon">⬟ 五边形</option>
+    </select>
+    <button id="toggleViewBtn" class="btn-secondary" onclick="toggleView()">🌐 3D球型</button>
+    <button class="btn-success" onclick="openAddModal()">+ 添加词语</button>
+    <button class="btn-secondary" onclick="fetchData()">🔄 刷新</button>
+    <button class="btn-danger" onclick="clearAll()">🗑 清空</button>
+    <span id="status">🌸 就绪</span>
+</div>
+
+<div id="chart"></div>
+
+<div id="sphere3d" style="display:none;"></div>
+
+<!-- 右键菜单 -->
+<div id="contextMenu">
+    <div class="ctx-item" onclick="editFromContext()">✏️ 编辑</div>
+    <div class="ctx-divider"></div>
+    <div class="ctx-item" id="ctxJump" onclick="jumpToUrl()" style="display:none">🚀 跳转链接</div>
+    <div class="ctx-item" onclick="setUrlFromContext()">🔗 设置链接</div>
+    <div class="ctx-divider"></div>
+    <div class="ctx-item danger" onclick="deleteFromContext()">🗑 删除</div>
+</div>
+
+<!-- 编辑弹窗 -->
+<div class="modal-overlay" id="editModal">
+    <div class="modal">
+        <h3 id="modalTitle">✏️ 编辑词语</h3>
+        <label>词语</label>
+        <input id="modalWord" type="text" autocomplete="off" />
+        <label>权重</label>
+        <input id="modalValue" type="number" min="1" />
+        <label>链接 (可选)</label>
+        <input id="modalUrl" type="url" placeholder="https://..." autocomplete="off" />
+        <label>图片 (可选)</label>
+        <div class="image-upload-row">
+            <input id="modalImageFile" type="file" accept="image/*" onchange="previewEditImage()" />
+            <img id="modalImagePreview" class="image-preview" src="" style="display:none" />
+            <button type="button" class="btn-danger btn-sm" id="modalImageRemove" onclick="removeEditImage()" style="display:none">✕</button>
+        </div>
+        <label>描述 (可选)</label>
+        <textarea id="modalDescription" rows="3" placeholder="输入词语描述…"></textarea>
+        <div class="modal-actions">
+            <button class="btn-secondary" onclick="closeModal()">取消</button>
+            <button class="btn-primary" onclick="saveEdit()">💾 保存</button>
+        </div>
+    </div>
+</div>
+
+<!-- 添加弹窗 -->
+<div class="modal-overlay" id="addModal">
+    <div class="modal">
+        <h3>✨ 添加新词语</h3>
+        <label>词语</label>
+        <input id="addWord" type="text" autocomplete="off" />
+        <label>权重</label>
+        <input id="addValue" type="number" min="1" value="5" />
+        <label>链接 (可选)</label>
+        <input id="addUrl" type="url" placeholder="https://..." autocomplete="off" />
+        <label>图片 (可选)</label>
+        <div class="image-upload-row">
+            <input id="addImageFile" type="file" accept="image/*" onchange="previewAddImage()" />
+            <img id="addImagePreview" class="image-preview" src="" style="display:none" />
+            <button type="button" class="btn-danger btn-sm" id="addImageRemove" onclick="removeAddImage()" style="display:none">✕</button>
+        </div>
+        <label>描述 (可选)</label>
+        <textarea id="addDescription" rows="3" placeholder="输入词语描述…"></textarea>
+        <div class="modal-actions">
+            <button class="btn-secondary" onclick="closeAddModal()">取消</button>
+            <button class="btn-success" onclick="saveAdd()">✨ 添加</button>
+        </div>
+    </div>
+</div>
+
+<!-- URL设置弹窗 -->
+<div class="modal-overlay" id="urlModal">
+    <div class="modal">
+        <h3>🔗 设置链接</h3>
+        <label>词语</label>
+        <input id="urlModalWord" type="text" disabled />
+        <label>链接地址</label>
+        <input id="urlModalUrl" type="url" placeholder="https://..." autocomplete="off" />
+        <div class="modal-actions">
+            <button class="btn-secondary" onclick="closeUrlModal()">取消</button>
+            <button class="btn-danger" id="urlModalRemove" onclick="removeUrl()" style="display:none">🗑 移除链接</button>
+            <button class="btn-primary" onclick="saveUrl()">💾 保存</button>
+        </div>
+    </div>
+</div>
+
+<!-- 词语详情弹窗 -->
+<div class="modal-overlay" id="detailModal">
+    <div class="modal detail-modal">
+        <h3 id="detailTitle">词语详情</h3>
+        <div id="detailImageContainer">
+            <img id="detailImage" src="" alt="" style="display:none" />
+            <div id="detailNoImage" class="detail-placeholder">🖼️ 暂无图片</div>
+        </div>
+        <p id="detailDescription" class="detail-desc"></p>
+        <div class="modal-actions">
+            <button class="btn-danger" id="detailDeleteBtn" onclick="deleteFromDetail()">🗑 删除</button>
+            <button class="btn-success" id="detailJumpBtn" onclick="jumpFromDetail()" style="display:none">🚀 跳转链接</button>
+            <button class="btn-primary" onclick="editFromDetail()">✏️ 编辑</button>
+            <button class="btn-secondary" onclick="closeDetailModal()">关闭</button>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts-wordcloud@2/dist/echarts-wordcloud.min.js"></script>
+
+<script>
+(function() {
+    // ==========================================
+    //  梦幻唯美配色 — 樱花 · 薰衣草 · 雾蓝 · 薄荷
+    // ==========================================
+    var DREAMY_COLORS = [
+        '#ec78ab',  // 蔷薇粉
+        '#a98cec',  // 薰衣草紫
+        '#a0d2db',  // 雾蓝
+        '#09f3a1',  // 薄荷绿
+        '#f3869c',  // 芭蕾粉
+        '#ea76fd',  // 丁香紫
+        '#86ddff',  // 天蓝
+        '#f4a6c0',  // 浅樱
+        '#7becca',  // 鼠尾草绿
+        '#e0c8e8',  // 柔紫
+        '#f3869c',  // 粉蓝
+        '#f3a168',  // 蜜桃
+        '#be8af6',  // 浅莲紫
+        '#6dceea',  // 婴儿蓝
+    ];
+
+    // ==========================================
+    //  状态变量
+    // ==========================================
+    var currentData = [];
+    var contextWord = null;
+    var editingOldName = null;
+    var hoveredWord = null;
+    var chart = null;
+    var currentView = '2d';
+    var sphereInited = false;
+    var detailWordName = null;
+    var editImageData = null;  // base64 data URL for edit modal
+    var addImageData = null;   // base64 data URL for add modal
+
+    // ==========================================
+    //  初始化 ECharts 词云
+    // ==========================================
+    function initChart() {
+        var dom = document.getElementById('chart');
+        chart = echarts.init(dom);
+
+        var option = {
+            backgroundColor: 'transparent',
+            tooltip: {
+                backgroundColor: 'rgba(255,255,255,0.88)',
+                borderColor: 'rgba(200,180,220,0.35)',
+                borderWidth: 1,
+                borderRadius: 14,
+                padding: [10, 14],
+                textStyle: {
+                    color: '#4a3f6b',
+                    fontFamily: "'Noto Serif SC','Microsoft YaHei',serif"
+                },
+                formatter: function(p) {
+                    return '<b style="font-size:15px">' + p.data.name + '</b>'
+                        + '<br/><span style="color:#8b7fb5">权重: ' + p.data.value + '</span>'
+                        + '<br/><span style="color:#b8a8cc;font-size:11px">🖱 左键编辑 · 右键删除</span>';
+                }
+            },
+            series: [{
+                type: 'wordCloud',
+                shape: 'circle',
+                left: 'center',
+                top: 'center',
+                width: '92%',
+                height: '92%',
+                sizeRange: [12, 96],
+                rotationRange: [-60, 60],
+                rotationStep: 5,
+                gridSize: 8,
+                drawOutOfBound: false,
+                layoutAnimation: false,
+                keepAspect: true,
+                textStyle: {
+                    fontFamily: "'ZCOOL XiaoWei','Noto Serif SC','KaiTi','Microsoft YaHei',serif",
+                    fontWeight: 'normal',
+                    color: function () {
+                        return DREAMY_COLORS[Math.floor(Math.random() * DREAMY_COLORS.length)];
+                    }
+                },
+                emphasis: {
+                    focus: 'self',
+                    textStyle: {
+                        shadowBlur: 20,
+                        shadowColor: 'rgba(125,86,149,0.5)',
+                        shadowOffsetX: 0,
+                        shadowOffsetY: 0,
+                        fontSize: '125%'
+                    },
+                    scaleSize: 8
+                },
+                data: []
+            }]
+        };
+
+        chart.setOption(option);
+    }
+
+    // ==========================================
+    //  事件绑定
+    // ==========================================
+    function bindEvents() {
+        // 左键点击词语 → 详情弹窗
+        chart.on('click', function(params) {
+            if (params.componentType === 'series' && params.data) {
+                var d = params.data;
+                openDetailModal(d.name, d.value, d.url || '', d.image || '', d.description || '');
+            }
+        });
+
+        // 追踪鼠标悬停的词语（用于右键菜单定位）
+        chart.on('mouseover', function(params) {
+            if (params.componentType === 'series' && params.data) {
+                hoveredWord = params.data.name;
+            }
+        });
+
+        chart.on('mouseout', function() {
+            hoveredWord = null;
+        });
+
+        // 右键菜单
+        chart.getDom().addEventListener('contextmenu', function(e) {
+            e.preventDefault();
+            if (!hoveredWord) {
+                hideContext();
+                return;
+            }
+            contextWord = hoveredWord;
+            var item = currentData.find(function(d) { return d.name === contextWord; });
+            var hasUrl = item && item.url;
+            document.getElementById('ctxJump').style.display = hasUrl ? 'block' : 'none';
+            var menu = document.getElementById('contextMenu');
+            menu.style.display = 'block';
+            menu.style.left = e.pageX + 'px';
+            menu.style.top = e.pageY + 'px';
+
+            // 边缘修正：防止菜单溢出屏幕
+            requestAnimationFrame(function() {
+                var rect = menu.getBoundingClientRect();
+                if (rect.right > window.innerWidth) {
+                    menu.style.left = (e.pageX - rect.width) + 'px';
+                }
+                if (rect.bottom > window.innerHeight) {
+                    menu.style.top = (e.pageY - rect.height) + 'px';
+                }
+            });
+        });
+
+        // 点击其他地方 → 关闭右键菜单
+        document.addEventListener('click', function(e) {
+            if (!e.target.closest('#contextMenu')) {
+                hideContext();
+            }
+        });
+
+        // 点击遮罩层 → 关闭弹窗
+        document.getElementById('editModal').addEventListener('click', function(e) {
+            if (e.target === this) closeModal();
+        });
+        document.getElementById('addModal').addEventListener('click', function(e) {
+            if (e.target === this) closeAddModal();
+        });
+        document.getElementById('urlModal').addEventListener('click', function(e) {
+            if (e.target === this) closeUrlModal();
+        });
+        document.getElementById('detailModal').addEventListener('click', function(e) {
+            if (e.target === this) closeDetailModal();
+        });
+
+        // ESC 键关闭所有弹出层
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                closeModal();
+                closeAddModal();
+                closeUrlModal();
+                closeDetailModal();
+                hideContext();
+            }
+        });
+
+        // 输入框回车提交
+        document.getElementById('textInput').addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') { e.preventDefault(); submitText(); }
+        });
+
+        // 形状选择器
+        document.getElementById('shapeSelect').addEventListener('change', function() {
+            changeShape(this.value);
+        });
+
+        // 窗口缩放自适应
+        window.addEventListener('resize', function() {
+            if (chart) chart.resize();
+            if (window.SphereCloud) window.SphereCloud.resize();
+        });
+    }
+
+    function hideContext() {
+        document.getElementById('contextMenu').style.display = 'none';
+    }
+
+    // ==========================================
+    //  形状切换 — 带动画过渡
+    // ==========================================
+    function changeShape(newShape) {
+        if (!chart) return;
+        chart.setOption({
+            animation: true,
+            animationDuration: 900,
+            animationEasing: 'cubicInOut',
+            series: [{
+                shape: newShape
+            }]
+        });
+        document.getElementById('status').textContent =
+            '🌸 形状已切换 · 共 ' + currentData.length + ' 个词';
+    }
+
+    // ==========================================
+    //  数据获取 & 动态刷新
+    // ==========================================
+    function fetchData() {
+        fetch('/api/wordfreq?n=50')
+            .then(function(res) { return res.ok ? res.json() : Promise.reject(res); })
+            .then(function(data) {
+                var hasChanged = JSON.stringify(data) !== JSON.stringify(currentData);
+                currentData = data;
+
+                chart.setOption({
+                    animation: hasChanged,
+                    animationDuration: 600,
+                    animationEasing: 'cubicInOut',
+
+                    series: [{
+                        data: data.map(function(d) {
+                            return {
+                                name: d.name,
+                                value: d.value,
+                                url: d.url || '',
+                                image: d.image || '',
+                                description: d.description || '',
+                                textStyle: {
+                                    color: DREAMY_COLORS[Math.floor(Math.random() * DREAMY_COLORS.length)]
+                                }
+                            };
+                        })
+                    }]
+                });
+
+                // Sync to 3D view if initialized
+                if (sphereInited && window.SphereCloud) {
+                    window.SphereCloud.setWords(data);
+                }
+
+                document.getElementById('status').textContent =
+                    '🌸 共 ' + data.length + ' 个词 · 已更新';
+            })
+            .catch(function(e) {
+                console.error('获取数据失败:', e);
+                document.getElementById('status').textContent = '💔 获取失败';
+            });
+    }
+
+    // ==========================================
+    //  提交文本 → 分词 → 加入词云
+    // ==========================================
+    function submitText() {
+        var text = document.getElementById('textInput').value.trim();
+        if (!text) return;
+        document.getElementById('status').textContent = '✨ 分词中…';
+        fetch('/api/update', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ text: text })
+        }).then(function() {
+            document.getElementById('textInput').value = '';
+            document.getElementById('status').textContent = '✅ 已加入词云';
+            fetchData();
+        });
+    }
+
+    // ==========================================
+    //  编辑词语
+    // ==========================================
+    function openEditModal(name, value, url, image, description) {
+        editingOldName = name;
+        document.getElementById('modalTitle').textContent = '✏️ 编辑词语';
+        document.getElementById('modalWord').value = name;
+        document.getElementById('modalValue').value = value;
+        document.getElementById('modalUrl').value = url || '';
+        document.getElementById('modalDescription').value = description || '';
+        // Reset image state
+        editImageData = image || null;
+        var preview = document.getElementById('modalImagePreview');
+        var removeBtn = document.getElementById('modalImageRemove');
+        document.getElementById('modalImageFile').value = '';
+        if (editImageData) {
+            preview.src = editImageData;
+            preview.style.display = 'block';
+            removeBtn.style.display = 'inline-block';
+        } else {
+            preview.src = '';
+            preview.style.display = 'none';
+            removeBtn.style.display = 'none';
+        }
+        document.getElementById('editModal').classList.add('active');
+        document.getElementById('modalWord').focus();
+    }
+
+    function closeModal() {
+        document.getElementById('editModal').classList.remove('active');
+        editingOldName = null;
+    }
+
+    function saveEdit() {
+        var newName = document.getElementById('modalWord').value.trim();
+        var newValue = document.getElementById('modalValue').value;
+        var newUrl = document.getElementById('modalUrl').value.trim();
+        var newDesc = document.getElementById('modalDescription').value.trim();
+        if (!newName) return;
+
+        // If renamed, delete old image/desc and save under new name
+        var promises = [];
+
+        promises.push(fetch('/api/word/edit', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                old_name: editingOldName,
+                new_name: newName,
+                new_value: newValue
+            })
+        }));
+
+        promises.push(new Promise(function(resolve) {
+            if (newUrl) {
+                resolve(fetch('/api/word/url', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ word: newName, url: newUrl })
+                }));
+            } else {
+                resolve();
+            }
+        }));
+
+        promises.push(new Promise(function(resolve) {
+            if (editImageData) {
+                resolve(fetch('/api/word/image', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ word: newName, image: editImageData })
+                }));
+            } else {
+                resolve();
+            }
+        }));
+
+        promises.push(new Promise(function(resolve) {
+            if (newDesc) {
+                resolve(fetch('/api/word/description', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ word: newName, description: newDesc })
+                }));
+            } else {
+                resolve();
+            }
+        }));
+
+        Promise.all(promises).then(function() {
+            closeModal();
+            editImageData = null;
+            fetchData();
+        });
+    }
+
+    function editFromContext() {
+        hideContext();
+        if (!contextWord) return;
+        var item = currentData.find(function(d) { return d.name === contextWord; });
+        if (item) openEditModal(item.name, item.value, item.url, item.image, item.description);
+    }
+
+    // ==========================================
+    //  删除词语
+    // ==========================================
+    function deleteFromContext() {
+        hideContext();
+        if (!contextWord) return;
+        fetch('/api/word/delete', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ word: contextWord })
+        }).then(function() {
+            contextWord = null;
+            fetchData();
+        });
+    }
+
+    // ==========================================
+    //  添加词语
+    // ==========================================
+    function openAddModal() {
+        document.getElementById('addWord').value = '';
+        document.getElementById('addValue').value = 5;
+        document.getElementById('addUrl').value = '';
+        document.getElementById('addDescription').value = '';
+        document.getElementById('addImageFile').value = '';
+        addImageData = null;
+        document.getElementById('addImagePreview').style.display = 'none';
+        document.getElementById('addImageRemove').style.display = 'none';
+        document.getElementById('addModal').classList.add('active');
+        document.getElementById('addWord').focus();
+    }
+
+    function closeAddModal() {
+        document.getElementById('addModal').classList.remove('active');
+    }
+
+    function saveAdd() {
+        var word = document.getElementById('addWord').value.trim();
+        var value = document.getElementById('addValue').value;
+        var url = document.getElementById('addUrl').value.trim();
+        var desc = document.getElementById('addDescription').value.trim();
+        if (!word) return;
+
+        var promises = [];
+
+        promises.push(fetch('/api/word/add', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ word: word, value: value })
+        }));
+
+        promises.push(new Promise(function(resolve) {
+            if (url) {
+                resolve(fetch('/api/word/url', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ word: word, url: url })
+                }));
+            } else {
+                resolve();
+            }
+        }));
+
+        promises.push(new Promise(function(resolve) {
+            if (addImageData) {
+                resolve(fetch('/api/word/image', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ word: word, image: addImageData })
+                }));
+            } else {
+                resolve();
+            }
+        }));
+
+        promises.push(new Promise(function(resolve) {
+            if (desc) {
+                resolve(fetch('/api/word/description', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ word: word, description: desc })
+                }));
+            } else {
+                resolve();
+            }
+        }));
+
+        Promise.all(promises).then(function() {
+            closeAddModal();
+            addImageData = null;
+            fetchData();
+        });
+    }
+
+    // ==========================================
+    //  清空所有词语
+    // ==========================================
+    function clearAll() {
+        if (!confirm('确定清空所有词语吗？此操作不可恢复。')) return;
+        // 并发删除所有词语
+        var deletions = currentData.map(function(item) {
+            return fetch('/api/word/delete', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ word: item.name })
+            });
+        });
+        Promise.all(deletions).then(function() {
+            fetchData();
+        });
+    }
+
+    // ==========================================
+    //  2D / 3D 视图切换
+    // ==========================================
+    function toggleView() {
+        var chartDom = document.getElementById('chart');
+        var sphereDom = document.getElementById('sphere3d');
+        var btn = document.getElementById('toggleViewBtn');
+
+        if (currentView === '2d') {
+            // Switch to 3D
+            chartDom.style.display = 'none';
+            sphereDom.style.display = 'block';
+            btn.textContent = '☁️ 2D词云';
+            btn.classList.add('active');
+            currentView = '3d';
+
+            if (!sphereInited && window.SphereCloud) {
+                window.SphereCloud.init('sphere3d', {
+                    radius: 6,
+                    showWireframe: false,
+                    minFontSize: 24,
+                    maxFontSize: 96
+                });
+                window.SphereCloud.setOnWordClick(function(name, value, url) {
+                    var item = currentData.find(function(d) { return d.name === name; });
+                    openDetailModal(name, value, url, item ? (item.image || '') : '', item ? (item.description || '') : '');
+                });
+                window.SphereCloud.setOnWordRightClick(function(name, value, url, x, y) {
+                    contextWord = name;
+                    var menu = document.getElementById('contextMenu');
+                    document.getElementById('ctxJump').style.display = url ? 'block' : 'none';
+                    menu.style.display = 'block';
+                    menu.style.left = x + 'px';
+                    menu.style.top = y + 'px';
+                    requestAnimationFrame(function() {
+                        var rect = menu.getBoundingClientRect();
+                        if (rect.right > window.innerWidth) menu.style.left = (x - rect.width) + 'px';
+                        if (rect.bottom > window.innerHeight) menu.style.top = (y - rect.height) + 'px';
+                    });
+                });
+                window.SphereCloud.setWords(currentData);
+                window.SphereCloud.resume();
+                sphereInited = true;
+            } else if (window.SphereCloud) {
+                window.SphereCloud.setWords(currentData);
+                window.SphereCloud.resume();
+            }
+            document.getElementById('status').textContent = '🌐 3D球型 · 共 ' + currentData.length + ' 个词';
+        } else {
+            // Switch to 2D
+            chartDom.style.display = 'block';
+            sphereDom.style.display = 'none';
+            btn.textContent = '🌐 3D球型';
+            btn.classList.remove('active');
+            currentView = '2d';
+            if (window.SphereCloud) window.SphereCloud.pause();
+            if (chart) chart.resize();
+            document.getElementById('status').textContent = '🌸 共 ' + currentData.length + ' 个词';
+        }
+    }
+
+    // ==========================================
+    //  URL 链接相关函数
+    // ==========================================
+    function jumpToUrl() {
+        hideContext();
+        if (!contextWord) return;
+        var item = currentData.find(function(d) { return d.name === contextWord; });
+        if (item && item.url) {
+            window.open(item.url, '_blank');
+            document.getElementById('status').textContent = '🚀 已跳转: ' + item.url;
+        }
+    }
+
+    function setUrlFromContext() {
+        hideContext();
+        if (!contextWord) return;
+        var item = currentData.find(function(d) { return d.name === contextWord; });
+        var currentUrl = item ? (item.url || '') : '';
+        document.getElementById('urlModalWord').value = contextWord;
+        document.getElementById('urlModalUrl').value = currentUrl;
+        document.getElementById('urlModalRemove').style.display = currentUrl ? 'inline-block' : 'none';
+        document.getElementById('urlModal').classList.add('active');
+        document.getElementById('urlModalUrl').focus();
+    }
+
+    function saveUrl() {
+        var word = document.getElementById('urlModalWord').value.trim();
+        var url = document.getElementById('urlModalUrl').value.trim();
+        if (!word) return;
+        fetch('/api/word/url', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ word: word, url: url })
+        }).then(function() {
+            closeUrlModal();
+            fetchData();
+        });
+    }
+
+    function removeUrl() {
+        var word = document.getElementById('urlModalWord').value.trim();
+        if (!word) return;
+        fetch('/api/word/url', {
+            method: 'DELETE',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ word: word })
+        }).then(function() {
+            closeUrlModal();
+            fetchData();
+        });
+    }
+
+    function closeUrlModal() {
+        document.getElementById('urlModal').classList.remove('active');
+    }
+
+    // ==========================================
+    //  图片上传预览
+    // ==========================================
+    function previewEditImage() {
+        var file = document.getElementById('modalImageFile').files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function(e) {
+            editImageData = e.target.result;
+            var preview = document.getElementById('modalImagePreview');
+            preview.src = editImageData;
+            preview.style.display = 'block';
+            document.getElementById('modalImageRemove').style.display = 'inline-block';
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function removeEditImage() {
+        editImageData = null;
+        document.getElementById('modalImageFile').value = '';
+        document.getElementById('modalImagePreview').style.display = 'none';
+        document.getElementById('modalImageRemove').style.display = 'none';
+    }
+
+    function previewAddImage() {
+        var file = document.getElementById('addImageFile').files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function(e) {
+            addImageData = e.target.result;
+            var preview = document.getElementById('addImagePreview');
+            preview.src = addImageData;
+            preview.style.display = 'block';
+            document.getElementById('addImageRemove').style.display = 'inline-block';
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function removeAddImage() {
+        addImageData = null;
+        document.getElementById('addImageFile').value = '';
+        document.getElementById('addImagePreview').style.display = 'none';
+        document.getElementById('addImageRemove').style.display = 'none';
+    }
+
+    // ==========================================
+    //  词语详情弹窗
+    // ==========================================
+    function openDetailModal(name, value, url, image, description) {
+        detailWordName = name;
+        document.getElementById('detailTitle').textContent = name + ' · 权重 ' + value;
+        var img = document.getElementById('detailImage');
+        var noImg = document.getElementById('detailNoImage');
+        if (image) {
+            img.src = image;
+            img.style.display = 'block';
+            noImg.style.display = 'none';
+        } else {
+            img.style.display = 'none';
+            noImg.style.display = 'block';
+        }
+        document.getElementById('detailDescription').textContent = description || '暂无描述';
+        document.getElementById('detailJumpBtn').style.display = url ? 'inline-block' : 'none';
+        document.getElementById('detailModal').classList.add('active');
+    }
+
+    function closeDetailModal() {
+        document.getElementById('detailModal').classList.remove('active');
+        detailWordName = null;
+    }
+
+    function editFromDetail() {
+        closeDetailModal();
+        if (!detailWordName) return;
+        var item = currentData.find(function(d) { return d.name === detailWordName; });
+        if (item) openEditModal(item.name, item.value, item.url, item.image, item.description);
+    }
+
+    function deleteFromDetail() {
+        if (!detailWordName) return;
+        if (!confirm('确定删除「' + detailWordName + '」吗？')) return;
+        fetch('/api/word/delete', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ word: detailWordName })
+        }).then(function() {
+            closeDetailModal();
+            fetchData();
+        });
+    }
+
+    function jumpFromDetail() {
+        if (!detailWordName) return;
+        var item = currentData.find(function(d) { return d.name === detailWordName; });
+        if (item && item.url) {
+            window.open(item.url, '_blank');
+            document.getElementById('status').textContent = '🚀 已跳转: ' + item.url;
+        }
+    }
+
+    // ==========================================
+    //  暴露函数到全局作用域 (供 onclick 调用)
+    // ==========================================
+    window.submitText = submitText;
+    window.fetchData = fetchData;
+    window.clearAll = clearAll;
+    window.openAddModal = openAddModal;
+    window.closeAddModal = closeAddModal;
+    window.saveAdd = saveAdd;
+    window.toggleView = toggleView;
+    window.openEditModal = openEditModal;
+    window.closeModal = closeModal;
+    window.saveEdit = saveEdit;
+    window.editFromContext = editFromContext;
+    window.deleteFromContext = deleteFromContext;
+    window.jumpToUrl = jumpToUrl;
+    window.setUrlFromContext = setUrlFromContext;
+    window.saveUrl = saveUrl;
+    window.removeUrl = removeUrl;
+    window.closeUrlModal = closeUrlModal;
+    window.previewEditImage = previewEditImage;
+    window.removeEditImage = removeEditImage;
+    window.previewAddImage = previewAddImage;
+    window.removeAddImage = removeAddImage;
+    window.openDetailModal = openDetailModal;
+    window.closeDetailModal = closeDetailModal;
+    window.editFromDetail = editFromDetail;
+    window.deleteFromDetail = deleteFromDetail;
+    window.jumpFromDetail = jumpFromDetail;
+
+    // ==========================================
+    //  启动 — 等字体加载完成后初始化
+    // ==========================================
+    document.fonts.ready.then(function() {
+        initChart();
+        bindEvents();
+        fetchData();
+
+        console.log('🌸✨ 唯美梦幻词云已就绪');
+        console.log('   🖱 左键点击词语 → 编辑');
+        console.log('   🖱 右键点击词语 → 删除');
+        console.log('   🎨 工具栏选择形状 → 切换风格');
+    });
+})();
+</script>
+</body>
+</html>
